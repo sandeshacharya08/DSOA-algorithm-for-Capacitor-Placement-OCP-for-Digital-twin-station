@@ -1,0 +1,210 @@
+your-repo/
+├─ dsoa_opt/
+│  ├─ __init__.py
+│  ├─ algorithm.py      # DSOA core (placeholders)
+│  ├─ powerflow.py      # load flow + PU/Y-bus stubs
+│  └─ workflow.py       # implements the flowchart logic
+├─ main.py              # CLI entry point
+└─ README.md
+# dsoa_opt/algorithm.py
+
+from dataclasses import dataclass
+from typing import Any, Dict, Tuple
+
+
+@dataclass
+class DSOAParameters:
+    c1: float
+    c2: float
+    o: float
+    max_iter: int = 50
+    population_size: int = 30
+
+
+class DSOAOptimizer:
+    def __init__(self, params: DSOAParameters):
+        self.params = params
+
+    def run(self,
+            network_state: Dict[str, Any],
+            objective_values: Dict[str, float]) -> Tuple[Dict[str, Any], Dict[str, float]]:
+        """
+        Placeholder for the DSOA algorithm analysis step in the flowchart.
+        Implement your spider‑monkey / swarm logic here.
+        """
+        # TODO: update capacitor settings, tap positions, etc. using DSOA
+        new_network_state = dict(network_state)    # copy for now
+        new_objective_values = dict(objective_values)
+
+        # Example: pretend we slightly improve loss each iteration
+        new_objective_values["loss"] = max(
+            objective_values.get("loss", 0.0) * 0.95,
+            0.0
+        )
+        return new_network_state, new_objective_values
+# dsoa_opt/powerflow.py
+
+from typing import Any, Dict, Tuple
+
+
+def build_per_unit_system(raw_data: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Calculate per-unit quantities, base powers, and Y-bus matrix.
+    This corresponds to 'Calculate the network analysis' block.
+    """
+    # TODO: implement actual PU and Y‑bus formation
+    pu_data = {
+        "base_mva": raw_data.get("base_mva", 100.0),
+        "ybus": None,
+        "buses": raw_data.get("buses", []),
+        "branches": raw_data.get("branches", []),
+    }
+    return pu_data
+
+
+def run_load_flow(pu_data: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Run the load‑flow analysis (NR, GS, FDLF, etc.).
+    """
+    # TODO: call your existing load flow solver
+    lf_result = {
+        "bus_voltages": {},   # bus_id -> magnitude (p.u.)
+        "loss": 0.0,
+        "capacitor_status": {},   # bus_id -> kvar
+    }
+    return lf_result
+
+
+def check_voltage_and_cap_limits(
+    lf_result: Dict[str, Any],
+    v_min: float,
+    v_max: float,
+    cap_limits: Dict[Any, Tuple[float, float]],
+) -> bool:
+    """
+    Implements the decision diamond: 'Bus voltage & capacitor limit?'.
+    """
+    for bus, v in lf_result["bus_voltages"].items():
+        if v < v_min or v > v_max:
+            return False
+    for bus, q in lf_result["capacitor_status"].items():
+        qmin, qmax = cap_limits.get(bus, (-1e9, 1e9))
+        if q < qmin or q > qmax:
+            return False
+    return True
+# dsoa_opt/workflow.py
+
+from typing import Any, Dict
+from .algorithm import DSOAParameters, DSOAOptimizer
+from .powerflow import (
+    build_per_unit_system,
+    run_load_flow,
+    check_voltage_and_cap_limits,
+)
+
+
+def determine_objectives(lf_result: Dict[str, Any]) -> Dict[str, float]:
+    """
+    'Determine the objective functions.' For example, loss and voltage deviation.
+    """
+    # TODO: compute your real objective values
+    objectives = {
+        "loss": lf_result.get("loss", 0.0),
+        "voltage_deviation": 0.0,
+    }
+    return objectives
+
+
+def optimize_network(
+    raw_network_data: Dict[str, Any],
+    dsoa_params: DSOAParameters,
+    v_min: float = 0.95,
+    v_max: float = 1.05,
+    cap_limits: Dict[Any, Any] = None,
+    max_outer_iter: int = 20,
+) -> Dict[str, Any]:
+    """
+    Implements the entire flowchart:
+    1) Enter DSOA parameters
+    2) Calculate network (PU, Y‑bus)
+    3) Load flow
+    4) Determine objectives
+    5) Check voltage & capacitor limit
+    6) If no, run DSOA, update objectives and parameters, repeat
+    7) Exhibit outcomes
+    """
+    if cap_limits is None:
+        cap_limits = {}
+
+    optimizer = DSOAOptimizer(dsoa_params)
+
+    pu_data = build_per_unit_system(raw_network_data)
+
+    best_state: Dict[str, Any] = {}
+    best_objectives: Dict[str, float] = {}
+    accepted = False
+
+    for outer_iter in range(max_outer_iter):
+        lf_result = run_load_flow(pu_data)
+
+        objectives = determine_objectives(lf_result)
+
+        if check_voltage_and_cap_limits(lf_result, v_min, v_max, cap_limits):
+            accepted = True
+            best_state = lf_result
+            best_objectives = objectives
+            break
+
+        # DSOA algorithm analysis (adjust algorithm parameters / controls)
+        pu_data, objectives = optimizer.run(pu_data, objectives)
+
+    return {
+        "accepted": accepted,
+        "iterations": outer_iter + 1,
+        "final_state": best_state,
+        "final_objectives": best_objectives,
+    }
+
+# main.py
+
+from dsoa_opt.algorithm import DSOAParameters
+from dsoa_opt.workflow import optimize_network
+
+
+def main():
+    # 1. Enter the DSOA parameters C1, C2, and o
+    params = DSOAParameters(c1=1.5, c2=1.5, o=0.8)
+
+    # 2. Example raw network data stub
+    raw_network_data = {
+        "base_mva": 100.0,
+        "buses": [],
+        "branches": [],
+    }
+
+    # 3. Run full flowchart workflow
+    result = optimize_network(
+        raw_network_data=raw_network_data,
+        dsoa_params=params,
+        v_min=0.95,
+        v_max=1.05,
+        cap_limits={},
+        max_outer_iter=20,
+    )
+
+    # 4. Exhibit the outcomes
+    print("Accepted:", result["accepted"])
+    print("Iterations:", result["iterations"])
+    print("Final objectives:", result["final_objectives"])
+
+
+if __name__ == "__main__":
+    main()
+
+# DSOA-Based Capacitor / Voltage Optimization
+
+This project implements the high-level workflow of a DSOA-based
+optimization process for distribution networks, following a standard
+flowchart: parameter input, per-unit/Y-bus calculation, load flow,
+objective evaluation, constraint checking, DSOA update, and result
+reporting.
